@@ -47,12 +47,18 @@ func DecodeTree(na ipld.NodeAssembler, rd *bufio.Reader) error {
 func DecodeTreeEntry(rd *bufio.Reader) (string, ipld.Node, error) {
 	data, err := rd.ReadString(' ')
 	if err != nil {
+		if err == io.EOF && len(data) > 0 {
+			return "", nil, io.ErrUnexpectedEOF
+		}
 		return "", nil, err
 	}
 	data = data[:len(data)-1]
 
 	name, err := rd.ReadString(0)
 	if err != nil {
+		if err == io.EOF {
+			return "", nil, io.ErrUnexpectedEOF
+		}
 		return "", nil, err
 	}
 	name = name[:len(name)-1]
@@ -60,6 +66,9 @@ func DecodeTreeEntry(rd *bufio.Reader) (string, ipld.Node, error) {
 	sha := make([]byte, 20)
 	_, err = io.ReadFull(rd, sha)
 	if err != nil {
+		if err == io.EOF {
+			return "", nil, io.ErrUnexpectedEOF
+		}
 		return "", nil, err
 	}
 
