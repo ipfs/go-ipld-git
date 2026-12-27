@@ -75,7 +75,7 @@ func parseTree(body []byte, width objectFormat) (ipld.Node, error) {
 		}
 		key := treeSortKey(name, node.mode.x)
 		if key <= prev {
-			return nil, errors.New("Git tree entries out of order")
+			return nil, errors.New("out-of-order Git tree entries")
 		}
 		prev = key
 		ee, err := ma.AssembleEntry(name)
@@ -177,7 +177,7 @@ func encodeTree(n ipld.Node, w io.Writer) error {
 		}
 		order := treeSortKey(name, mode)
 		if order <= prev {
-			return errors.New("Git tree entries out of order")
+			return errors.New("out-of-order Git tree entries")
 		}
 		prev = order
 		hash, err := te.LookupByString("hash")
