@@ -10,6 +10,11 @@ import (
 
 // Decode reads from a reader to fill a NodeAssembler
 func Decode(na ipld.NodeAssembler, r io.Reader) error {
+	return (Codec{}).Decode(na, r)
+}
+
+// Decode fills na using the selected Git object format.
+func (f Codec) Decode(na ipld.NodeAssembler, r io.Reader) error {
 	rd := bufio.NewReader(r)
 
 	typ, err := rd.ReadString(' ')
@@ -23,13 +28,13 @@ func Decode(na ipld.NodeAssembler, r io.Reader) error {
 
 	switch typ {
 	case "tree":
-		return DecodeTree(na, rd)
+		return f.decodeTree(na, rd)
 	case "commit":
-		return DecodeCommit(na, rd)
+		return f.decodeCommit(na, rd)
 	case "blob":
 		return DecodeBlob(na, rd)
 	case "tag":
-		return DecodeTag(na, rd)
+		return f.decodeTag(na, rd)
 	default:
 		return fmt.Errorf("unrecognized object type: %q", typ)
 	}
@@ -37,6 +42,11 @@ func Decode(na ipld.NodeAssembler, r io.Reader) error {
 
 // ParseObject produces an ipld.Node from a stream / binary represnetation.
 func ParseObject(r io.Reader) (ipld.Node, error) {
+	return (Codec{}).ParseObject(r)
+}
+
+// ParseObject decodes a typed Git object using the selected object format.
+func (f Codec) ParseObject(r io.Reader) (ipld.Node, error) {
 	rd := bufio.NewReader(r)
 
 	typ, err := rd.ReadString(' ')
@@ -53,16 +63,16 @@ func ParseObject(r io.Reader) (ipld.Node, error) {
 	switch typ {
 	case "tree":
 		na = Type.Tree.NewBuilder()
-		decode = DecodeTree
+		decode = f.decodeTree
 	case "commit":
 		na = Type.Commit.NewBuilder()
-		decode = DecodeCommit
+		decode = f.decodeCommit
 	case "blob":
 		na = Type.Blob.NewBuilder()
 		decode = DecodeBlob
 	case "tag":
 		na = Type.Tag.NewBuilder()
-		decode = DecodeTag
+		decode = f.decodeTag
 	default:
 		return nil, fmt.Errorf("unrecognized object type: %q", typ)
 	}

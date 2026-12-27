@@ -26,6 +26,40 @@ This is an IPLD codec which handles git objects. Objects are transformed
 into IPLD graph as detailed below. Objects are demonstrated here using both
 [IPLD Schemas](https://ipld.io/docs/schemas/) and example JSON forms.
 
+### Git object formats
+
+The package functions and the global `git-raw` registration use SHA-1 Git
+object IDs. For a SHA-256 repository, select the format at import time with
+`git rev-parse --show-object-format=storage` or use the negotiated Git
+protocol format. A binary tree has no field specifying its object ID width.
+The enclosing block's multihash can be independent of Git's object IDs.
+
+For local experiments, configure an application registry with both codecs.
+The example uses `github.com/ipfs/go-cid`, the `multicodec` package from
+`go-ipld-prime` and its `linking/cid` package imported as `cidlink`.
+
+```go
+const localGitSHA256 = 0x300001 // Private example only.
+git256, err := ipldgit.NewSHA256Codec(localGitSHA256)
+if err != nil {
+    return err
+}
+var registry multicodec.Registry
+registry.RegisterEncoder(cid.GitRaw, ipldgit.Encode)
+registry.RegisterDecoder(cid.GitRaw, ipldgit.Decode)
+registry.RegisterEncoder(localGitSHA256, git256.Encode)
+registry.RegisterDecoder(localGitSHA256, git256.Decode)
+ls := cidlink.LinkSystemUsingMulticodecRegistry(registry)
+```
+
+The SHA-256 codec creates links with the selected code and a full SHA2-256
+multihash. Both encoders check the codec, hash function and digest length of
+embedded links. For a direct typed decode use `git256.ParseObject(r)`.
+
+All participants must agree on the same [private-use code](https://github.com/multiformats/multicodec#private-use-area).
+There is no public assignment for this example. Do not publish these CIDs
+as interoperable identifiers.
+
 ### Commit
 
 ```ipldsch
