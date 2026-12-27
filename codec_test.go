@@ -162,3 +162,46 @@ func TestWrongGitFormat(t *testing.T) {
 		}
 	}
 }
+
+// TestAmbiguousTree uses one payload accepted by Git in both formats.
+// The entries are gitlinks, so the commits live outside the superproject.
+// With either object format, ls-tree | mktree preserves the tree ID and
+// git fsck --strict accepts the tree. Only the entry boundaries differ.
+func TestAmbiguousTree(t *testing.T) {
+	header := func(name string) string { return "160000 " + name + "\x00" }
+	raw := "tree 87\x00" + header("a") + strings.Repeat("X", 20) +
+		header("b") + "YYY" + header("c12345") + "ZZZ" +
+		header("d") + strings.Repeat("W", 20)
+
+	git256, err := NewSHA256Codec(localGitSHA256)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		codec Codec
+		names []string
+	}{
+		{Codec{}, []string{"a", "b", "d"}},
+		{git256, []string{"a", "c12345"}},
+	} {
+		tree, err := tc.codec.ParseObject(strings.NewReader(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tree.Length() != int64(len(tc.names)) {
+			t.Fatalf("got %d entries, want %v", tree.Length(), tc.names)
+		}
+		for _, name := range tc.names {
+			if _, err := tree.LookupByString(name); err != nil {
+				t.Fatalf("missing %q: %v", name, err)
+			}
+		}
+		var buf bytes.Buffer
+		if err := tc.codec.Encode(tree, &buf); err != nil {
+			t.Fatal(err)
+		}
+		if buf.String() != raw {
+			t.Fatalf("round trip changed tree with names %v", tc.names)
+		}
+	}
+}
