@@ -1,6 +1,8 @@
 package ipldgit
 
 import (
+	"crypto/sha1"
+	"crypto/sha256"
 	"fmt"
 
 	"github.com/ipfs/go-cid"
@@ -9,55 +11,56 @@ import (
 	mh "github.com/multiformats/go-multihash"
 )
 
-// gitSHALen is the length of a git object hash. A reference of any other length
-// cannot name a git object, and cidToSha assumes this width when it turns a CID
-// back into one.
-const gitSHALen = 20
+// Codec binds a Git object format to the multicodec used for its links.
+// The zero value implements git-raw (SHA-1), like the package functions.
+type Codec struct {
+	sha256Code uint64
+}
 
-func shaToCid(sha []byte) (cid.Cid, error) {
-	if len(sha) != gitSHALen {
-		return cid.Undef, fmt.Errorf("invalid git sha of %d bytes, expected %d", len(sha), gitSHALen)
+// NewSHA256Codec returns a codec for Git SHA-256 repositories. Use a distinct
+// local multicodec in the private-use range until a public code is assigned.
+// This does not register anything in the global IPLD registry.
+func NewSHA256Codec(code uint64) (Codec, error) {
+	if code < 0x300000 || code > 0x3fffff {
+		return Codec{}, fmt.Errorf("expected a private-use multicodec for Git SHA-256, got %#x", code)
 	}
-	h, err := mh.Encode(sha, mh.SHA1)
+	return Codec{sha256Code: code}, nil
+}
+
+func (f Codec) prefix() cid.Prefix {
+	if f.sha256Code != 0 {
+		return cid.Prefix{Version: 1, Codec: f.sha256Code, MhType: mh.SHA2_256, MhLength: sha256.Size}
+	}
+	return cid.Prefix{Version: 1, Codec: cid.GitRaw, MhType: mh.SHA1, MhLength: sha1.Size}
+}
+
+func (f Codec) shaToCid(sha []byte) (cid.Cid, error) {
+	p := f.prefix()
+	if len(sha) != p.MhLength {
+		return cid.Undef, fmt.Errorf("invalid git sha of %d bytes, expected %d", len(sha), p.MhLength)
+	}
+	h, err := mh.Encode(sha, p.MhType)
 	if err != nil {
 		return cid.Undef, err
 	}
-	return cid.NewCidV1(cid.GitRaw, h), nil
+	return cid.NewCidV1(p.Codec, h), nil
 }
 
-func cidToSha(c cid.Cid) []byte {
-	h := c.Hash()
-	return h[len(h)-20:]
-}
-
-func sha(l ipld.Link) []byte {
+func (f Codec) objectID(l ipld.Link) ([]byte, error) {
 	cl, ok := l.(cidlink.Link)
-	if !ok {
-		return nil
+	if !ok || !cl.Cid.Defined() {
+		return nil, fmt.Errorf("expected a Git CID link, got %T", l)
 	}
-	return cidToSha(cl.Cid)
-}
-
-func (l Link) sha() []byte {
-	cl, ok := l.x.(cidlink.Link)
-	if !ok {
-		return nil
+	p := f.prefix()
+	if cl.Cid.Type() != p.Codec {
+		return nil, fmt.Errorf("unexpected Git link codec %#x, expected %#x", cl.Cid.Type(), p.Codec)
 	}
-	return cidToSha(cl.Cid)
-}
-
-func (l Tree_Link) sha() []byte {
-	cl, ok := l.x.(cidlink.Link)
-	if !ok {
-		return nil
+	h, err := mh.Decode(cl.Cid.Hash())
+	if err != nil {
+		return nil, err
 	}
-	return cidToSha(cl.Cid)
-}
-
-func (l Commit_Link) sha() []byte {
-	cl, ok := l.x.(cidlink.Link)
-	if !ok {
-		return nil
+	if h.Code != p.MhType || len(h.Digest) != p.MhLength {
+		return nil, fmt.Errorf("expected Git multihash %#x with %d bytes, got %#x with %d", p.MhType, p.MhLength, h.Code, len(h.Digest))
 	}
-	return cidToSha(cl.Cid)
+	return h.Digest, nil
 }

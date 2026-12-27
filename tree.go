@@ -12,8 +12,16 @@ import (
 
 // DecodeTree fills a NodeAssembler (from `Type.Tree__Repr.NewBuilder()`) from a stream of bytes
 func DecodeTree(na ipld.NodeAssembler, rd *bufio.Reader) error {
-	if _, err := readNullTerminatedNumber(rd); err != nil {
+	return (Codec{}).decodeTree(na, rd)
+}
+
+func (f Codec) decodeTree(na ipld.NodeAssembler, rd *bufio.Reader) error {
+	size, err := readNullTerminatedNumber(rd)
+	if err != nil {
 		return err
+	}
+	if size < 0 {
+		return fmt.Errorf("invalid tree size: %d", size)
 	}
 
 	t := Type.Tree__Repr.NewBuilder()
@@ -21,11 +29,15 @@ func DecodeTree(na ipld.NodeAssembler, rd *bufio.Reader) error {
 	if err != nil {
 		return err
 	}
-	for {
-		name, node, err := DecodeTreeEntry(rd)
+	// The reader may buffer the last bytes of the body before the last
+	// entry is complete. Only finish when both sources are exhausted.
+	body := &io.LimitedReader{R: rd, N: int64(size)}
+	entries := bufio.NewReader(body)
+	for body.N > 0 || entries.Buffered() > 0 {
+		name, node, err := f.decodeTreeEntry(entries)
 		if err != nil {
 			if err == io.EOF {
-				break
+				return io.ErrUnexpectedEOF
 			}
 			return err
 		}
@@ -45,6 +57,10 @@ func DecodeTree(na ipld.NodeAssembler, rd *bufio.Reader) error {
 
 // DecodeTreeEntry fills a NodeAssembler (from `Type.TreeEntry__Repr.NewBuilder()`) from a stream of bytes
 func DecodeTreeEntry(rd *bufio.Reader) (string, ipld.Node, error) {
+	return (Codec{}).decodeTreeEntry(rd)
+}
+
+func (f Codec) decodeTreeEntry(rd *bufio.Reader) (string, ipld.Node, error) {
 	data, err := rd.ReadString(' ')
 	if err != nil {
 		return "", nil, err
@@ -57,13 +73,13 @@ func DecodeTreeEntry(rd *bufio.Reader) (string, ipld.Node, error) {
 	}
 	name = name[:len(name)-1]
 
-	sha := make([]byte, 20)
+	sha := make([]byte, f.prefix().MhLength)
 	_, err = io.ReadFull(rd, sha)
 	if err != nil {
 		return "", nil, err
 	}
 
-	c, err := shaToCid(sha)
+	c, err := f.shaToCid(sha)
 	if err != nil {
 		return "", nil, err
 	}
@@ -75,7 +91,7 @@ func DecodeTreeEntry(rd *bufio.Reader) (string, ipld.Node, error) {
 	return name, &te, nil
 }
 
-func encodeTree(n ipld.Node, w io.Writer) error {
+func (f Codec) encodeTree(n ipld.Node, w io.Writer) error {
 	buf := new(bytes.Buffer)
 
 	mi := n.MapIterator()
@@ -88,7 +104,7 @@ func encodeTree(n ipld.Node, w io.Writer) error {
 		if err != nil {
 			return err
 		}
-		if err := encodeTreeEntry(name, te, buf); err != nil {
+		if err := f.encodeTreeEntry(name, te, buf); err != nil {
 			return err
 		}
 	}
@@ -101,7 +117,7 @@ func encodeTree(n ipld.Node, w io.Writer) error {
 	return err
 }
 
-func encodeTreeEntry(name string, n ipld.Node, w io.Writer) error {
+func (f Codec) encodeTreeEntry(name string, n ipld.Node, w io.Writer) error {
 	m, err := n.LookupByString("mode")
 	if err != nil {
 		return err
@@ -123,7 +139,11 @@ func encodeTreeEntry(name string, n ipld.Node, w io.Writer) error {
 	if err != nil {
 		return err
 	}
-	_, err = w.Write(cidToSha(hal.(cidlink.Link).Cid))
+	oid, err := f.objectID(hal)
+	if err != nil {
+		return err
+	}
+	_, err = w.Write(oid)
 	if err != nil {
 		return err
 	}

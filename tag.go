@@ -18,6 +18,10 @@ const tagTypePrefixLen = 5   // "prefix 'type '"
 
 // DecodeTag fills a NodeAssembler (from `Type.Tag__Repr.NewBuilder()`) from a stream of bytes
 func DecodeTag(na ipld.NodeAssembler, rd *bufio.Reader) error {
+	return (Codec{}).decodeTag(na, rd)
+}
+
+func (f Codec) decodeTag(na ipld.NodeAssembler, rd *bufio.Reader) error {
 	_, err := rd.ReadString(0)
 	if err != nil {
 		return err
@@ -41,7 +45,7 @@ func DecodeTag(na ipld.NodeAssembler, rd *bufio.Reader) error {
 				return err
 			}
 
-			c, err := shaToCid(sha)
+			c, err := f.shaToCid(sha)
 			if err != nil {
 				return err
 			}
@@ -73,10 +77,10 @@ func DecodeTag(na ipld.NodeAssembler, rd *bufio.Reader) error {
 }
 
 // readMergeTag works for tags within commits like DecodeTag
-func readMergeTag(hash []byte, rd *bufio.Reader) (Tag, []byte, error) {
+func (f Codec) readMergeTag(hash []byte, rd *bufio.Reader) (Tag, []byte, error) {
 	out := _Tag{}
 
-	objCid, err := shaToCid(hash)
+	objCid, err := f.shaToCid(hash)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -124,7 +128,7 @@ func readMergeTag(hash []byte, rd *bufio.Reader) (Tag, []byte, error) {
 	return &out, nil, nil
 }
 
-func encodeTag(n ipld.Node, w io.Writer) error {
+func (f Codec) encodeTag(n ipld.Node, w io.Writer) error {
 	obj, err := n.LookupByString("object")
 	if err != nil {
 		return err
@@ -164,7 +168,11 @@ func encodeTag(n ipld.Node, w io.Writer) error {
 	tagger, taggerErr := n.LookupByString("tagger")
 
 	buf := new(bytes.Buffer)
-	fmt.Fprintf(buf, "object %s\n", hex.EncodeToString(sha(objLnk)))
+	object, err := f.objectID(objLnk)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(buf, "object %x\n", object)
 	fmt.Fprintf(buf, "type %s\n", ttStr)
 	fmt.Fprintf(buf, "tag %s\n", tagStr)
 	if taggerErr == nil && !tagger.IsNull() {

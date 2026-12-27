@@ -9,22 +9,27 @@ import (
 
 // Encode serializes a git node to a raw binary form.
 func Encode(n ipld.Node, w io.Writer) error {
+	return (Codec{}).Encode(n, w)
+}
+
+// Encode serializes a Git node using the selected object format.
+func (f Codec) Encode(n ipld.Node, w io.Writer) error {
 	switch n.Prototype() {
 	case Type.Blob, Type.Blob__Repr:
 		return encodeBlob(n, w)
 	case Type.Commit, Type.Commit__Repr:
-		return encodeCommit(n, w)
+		return f.encodeCommit(n, w)
 	case Type.Tree, Type.Tree__Repr:
-		return encodeTree(n, w)
+		return f.encodeTree(n, w)
 	case Type.Tag, Type.Tag__Repr:
-		return encodeTag(n, w)
+		return f.encodeTag(n, w)
 	default:
 	}
 	switch n.Kind() {
 	case ipld.Kind_Bytes:
 		return encodeBlob(n, w)
 	case ipld.Kind_List:
-		return encodeTree(n, w)
+		return f.encodeTree(n, w)
 	case ipld.Kind_Map:
 		k, _, err := n.MapIterator().Next()
 		if err != nil {
@@ -41,9 +46,9 @@ func Encode(n ipld.Node, w io.Writer) error {
 			"tag",
 			"tagger",
 			"text":
-			return encodeTag(n, w)
+			return f.encodeTag(n, w)
 		default:
-			return encodeCommit(n, w)
+			return f.encodeCommit(n, w)
 		}
 	default:
 		return fmt.Errorf("unrecognized object type: %T", n.Prototype())
