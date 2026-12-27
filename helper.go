@@ -15,11 +15,13 @@ import (
 )
 
 // DecodeBlock attempts to parse a serialized ipfs block into an ipld node dag
-// Deprecated: Parse ifrom data instead.
+// Deprecated: Use ParseObjectFromBuffer instead.
 func DecodeBlock(block blocks.Block) (ipld.Node, error) {
 	prefix := block.Cid().Prefix()
 
-	if prefix.Codec != cid.GitRaw || prefix.MhType != mh.SHA1 || prefix.MhLength != mh.DefaultLengths[mh.SHA1] {
+	// The enclosing CID does not determine the width of embedded IDs.
+	if prefix.Codec != cid.GitRaw || (prefix.MhType != mh.SHA1 && prefix.MhType != mh.SHA2_256) ||
+		prefix.MhLength != mh.DefaultLengths[prefix.MhType] {
 		return nil, errors.New("invalid CID prefix")
 	}
 

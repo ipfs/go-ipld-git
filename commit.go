@@ -21,6 +21,7 @@ func DecodeCommit(na ipld.NodeAssembler, rd *bufio.Reader) error {
 		return err
 	}
 
+	var f objectFormat
 	c := _Commit{
 		parents: _Commit_Link_List{[]_Commit_Link{}},
 	}
@@ -33,7 +34,7 @@ func DecodeCommit(na ipld.NodeAssembler, rd *bufio.Reader) error {
 			return err
 		}
 
-		err = decodeCommitLine(&c, line, rd)
+		err = f.decodeCommitLine(&c, line, rd)
 		if err != nil {
 			return err
 		}
@@ -42,7 +43,7 @@ func DecodeCommit(na ipld.NodeAssembler, rd *bufio.Reader) error {
 	return na.AssignNode(&c)
 }
 
-func decodeCommitLine(c Commit, line []byte, rd *bufio.Reader) error {
+func (f *objectFormat) decodeCommitLine(c Commit, line []byte, rd *bufio.Reader) error {
 	switch {
 	case bytes.HasPrefix(line, []byte("tree ")):
 		sha, err := hex.DecodeString(string(line[5:]))
@@ -50,7 +51,7 @@ func decodeCommitLine(c Commit, line []byte, rd *bufio.Reader) error {
 			return err
 		}
 
-		treeCid, err := shaToCid(sha)
+		treeCid, err := f.shaToCid(sha)
 		if err != nil {
 			return err
 		}
@@ -62,7 +63,7 @@ func decodeCommitLine(c Commit, line []byte, rd *bufio.Reader) error {
 			return err
 		}
 
-		parentCid, err := shaToCid(psha)
+		parentCid, err := f.shaToCid(psha)
 		if err != nil {
 			return err
 		}
@@ -90,7 +91,7 @@ func decodeCommitLine(c Commit, line []byte, rd *bufio.Reader) error {
 			return err
 		}
 
-		mt, rest, err := readMergeTag(sha, rd)
+		mt, rest, err := f.readMergeTag(sha, rd)
 		if err != nil {
 			return err
 		}
@@ -98,7 +99,7 @@ func decodeCommitLine(c Commit, line []byte, rd *bufio.Reader) error {
 		c.mergetag.x = append(c.mergetag.x, *mt)
 
 		if rest != nil {
-			err = decodeCommitLine(c, rest, rd)
+			err = f.decodeCommitLine(c, rest, rd)
 			if err != nil {
 				return err
 			}
@@ -171,9 +172,18 @@ func encodeCommit(n ipld.Node, w io.Writer) error {
 
 	buf := new(bytes.Buffer)
 
-	fmt.Fprintf(buf, "tree %s\n", hex.EncodeToString(c.tree.sha()))
+	var f objectFormat
+	tree, err := f.objectID(c.tree.x)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(buf, "tree %x\n", tree)
 	for _, p := range c.parents.x {
-		fmt.Fprintf(buf, "parent %s\n", hex.EncodeToString(p.sha()))
+		parent, err := f.objectID(p.x)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(buf, "parent %x\n", parent)
 	}
 	fmt.Fprintf(buf, "author %s\n", c.author.v.GitString())
 	fmt.Fprintf(buf, "committer %s\n", c.committer.v.GitString())
@@ -181,7 +191,11 @@ func encodeCommit(n ipld.Node, w io.Writer) error {
 		fmt.Fprintf(buf, "encoding %s\n", c.encoding.v.x)
 	}
 	for _, mtag := range c.mergetag.x {
-		fmt.Fprintf(buf, "mergetag object %s\n", hex.EncodeToString(mtag.object.sha()))
+		object, err := f.objectID(mtag.object.x)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(buf, "mergetag object %x\n", object)
 		fmt.Fprintf(buf, " type %s\n", mtag.typ.x)
 		fmt.Fprintf(buf, " tag %s\n", mtag.tag.x)
 		fmt.Fprintf(buf, " tagger %s\n \n", mtag.tagger.GitString())
@@ -199,7 +213,7 @@ func encodeCommit(n ipld.Node, w io.Writer) error {
 
 	// fmt.Printf("encode commit len: %d \n", buf.Len())
 	//	fmt.Printf("out: %s\n", string(buf.Bytes()))
-	_, err := fmt.Fprintf(w, "commit %d\x00", buf.Len())
+	_, err = fmt.Fprintf(w, "commit %d\x00", buf.Len())
 	if err != nil {
 		return err
 	}
