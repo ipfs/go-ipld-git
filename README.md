@@ -26,6 +26,26 @@ This is an IPLD codec which handles git objects. Objects are transformed
 into IPLD graph as detailed below. Objects are demonstrated here using both
 [IPLD Schemas](https://ipld.io/docs/schemas/) and example JSON forms.
 
+### Git object IDs
+
+The `git-raw` codec handles SHA-1 and SHA-256 Git object IDs. Each link uses
+`git-raw` with the full SHA-1 or SHA2-256 digest. The enclosing block's
+multihash is independent of the format of its embedded links.
+
+Commit and tag references have 40 or 64 hexadecimal digits. References within
+one object must agree on the width. Blobs and empty trees have no references.
+
+Binary trees have no width marker. The decoder buffers the declared tree
+body and tries both 20-byte and 32-byte IDs. Each interpretation must consume
+the entire body, with unique names in Git order and canonical on-disk modes
+(`40000`, `100644`, `100755`, `120000` or `160000`). Historical noncanonical
+modes such as `100664` are rejected.
+
+If both interpretations succeed for a nonempty tree, decoding and encoding
+return `ErrAmbiguousTree`. Use `errors.Is(err, ipldgit.ErrAmbiguousTree)`
+to handle this case. When reading raw Git data, use `DecodeTree` for whole
+trees. The single-entry helper `DecodeTreeEntry` assumes SHA-1.
+
 ### Commit
 
 ```ipldsch
