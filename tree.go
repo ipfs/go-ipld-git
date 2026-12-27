@@ -12,8 +12,12 @@ import (
 
 // DecodeTree fills a NodeAssembler (from `Type.Tree__Repr.NewBuilder()`) from a stream of bytes
 func DecodeTree(na ipld.NodeAssembler, rd *bufio.Reader) error {
-	if _, err := readNullTerminatedNumber(rd); err != nil {
+	size, err := readNullTerminatedNumber(rd)
+	if err != nil {
 		return err
+	}
+	if size < 0 {
+		return fmt.Errorf("invalid tree size: %d", size)
 	}
 
 	t := Type.Tree__Repr.NewBuilder()
@@ -21,11 +25,15 @@ func DecodeTree(na ipld.NodeAssembler, rd *bufio.Reader) error {
 	if err != nil {
 		return err
 	}
-	for {
-		name, node, err := DecodeTreeEntry(rd)
+	// The reader may buffer the last bytes of the body before the last
+	// entry is complete. Only finish when both sources are exhausted.
+	body := &io.LimitedReader{R: rd, N: int64(size)}
+	entries := bufio.NewReader(body)
+	for body.N > 0 || entries.Buffered() > 0 {
+		name, node, err := DecodeTreeEntry(entries)
 		if err != nil {
 			if err == io.EOF {
-				break
+				return io.ErrUnexpectedEOF
 			}
 			return err
 		}
